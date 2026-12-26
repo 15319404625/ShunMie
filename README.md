@@ -1,4 +1,4 @@
-# 瞬灭 ShunMie 1.3.0
+# 瞬灭 ShunMie 1.4.0
 
 **极速 · 强力 · 彻底 的 Windows 文件 / 文件夹删除器**
 
@@ -14,18 +14,18 @@
 
 ## 1. 相比 e-fastdel 强在哪
 
-| 能力 | e-fastdel 2.2.2（公开说明 / 实测） | 瞬灭 1.3.0 |
+| 能力 | e-fastdel 2.2.2（公开说明 / 实测） | 瞬灭 1.4.0 |
 |---|---|---|
 | 删除流程 | 两遍：**先扫描**再删文件、再删目录、收尾 | **单遍流式**：枚举即删，没有预扫描阶段 |
 | 删除内核 | Win32 删除 API + 重启删除 | **原生 NT 系统调用**：`NtCreateFile`（父目录句柄 + 相对名，`FILE_OPEN_FOR_BACKUP_INTENT`）→ `NtQueryDirectoryFile` → `NtSetInformationFile(FileDispositionInformationEx)`，标志位按系统能力 `0x13 → 0x17 → 0x03 → 0x01`（class 64）→ class 13 自动降级并缓存 |
 | 目录递归 | 逐层处理 | **整棵子树一次删完**：子目录用父目录句柄 + 相对名直接打开递归，不依赖路径；若 NT 打不开某目录，自动用旧式 Win32 API 递归兜底整棵子树 |
 | 长路径 | 常规 API | 相对父目录句柄打开，**不拼全路径，直接绕过 MAX_PATH**（>260 字符深路径可删） |
 | 只读 / 隐藏 / 系统属性 | 逐项清属性 | 争取在 disposition 标志里直接忽略只读，失败再走慢路径 |
-| 并发模型 | 多线程 + 自底向上分组 + 批量枚举 / FileId 排序 | **无锁任务队列 + 工作窃取**：大目录按 64 个一批拆出去给别的线程并行删；小目录（≤160 项）内联删；目录用引用计数，归零即自底向上收尾 |
+| 并发模型 | 多线程 + 自底向上分组 + 批量枚举 / FileId 排序 | **无锁任务队列 + 工作窃取 + 默认 64 路并发**：大目录按 64 个一批拆出去给其他协程并行删；小目录（≤160 项）内联删；目录用引用计数，归零即自底向上收尾 |
 | “点完立刻消失” | 宣传语 | **立即隐藏**：顶层目标先被改名为同目录 `.~sm_xxxxxxxx`，资源管理器里瞬间消失；**取消 / 失败自动改回原名**（含其中未删内容）；期间若有重启删除项则保持不回改，避免 PendingFileRenameOperations 失效 |
 | 夺权 | SeBackup / SeRestore / SeTakeOwnership / SeDebug + `SetNamedSecurityInfoW` | 同样启用全部特权；抢占 OWNER + 置空 DACL |
 | 占用文件处理 | 失败后重启删除 | **Restart Manager 定位占用进程 → `TerminateProcess`**（过滤系统关键进程名，不误杀）→ 短重试 → 旧式 `DeleteFileW/RemoveDirectoryW` → `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)` → 才记为失败 |
-| 粉碎覆写 | 未在公开说明中提及 | **默认史诗粉碎**：`0x00 → 0xFF → 随机 → 0x00 → 随机` **五遍**覆写（xoshiro256** 随机源，每次取用前 `crypto/rand` 重播种）+ **写穿透直写落盘**（`FILE_WRITE_THROUGH`，免去单独 Flush 往返）+ 删除前随机改名 `smx_<24hex>` + **清除备用数据流 ADS**；≥8 MB 文件自动 **8 路分片并行**（每片独立写穿透句柄，16 MB 覆写块）；可切「快速粉碎」或关闭 |
+| 粉碎覆写 | 未在公开说明中提及 | **默认史诗粉碎**：`0x00 → 0xFF → 随机 → 0x00 → 随机` **五遍**覆写（xoshiro256** 随机源，每次取用前 `crypto/rand` 重播种）+ **写穿透直写落盘**（`FILE_WRITE_THROUGH`，免去单独 Flush 往返）+ 删除前随机改名 `smx_<24hex>` + **清除备用数据流 ADS**；≥8 MB 文件自动 **16 路分片并行**（每片独立写穿透句柄，16 MB 覆写块）；**删除引擎默认 64 路并发工作协程**；可切「快速粉碎」或关闭 |
 | 取消 | 支持 | 支持，**秒级中止**；改名自动还原，已删内容不回滚 |
 | 失败报告 | 界面计数 | **一键「复制报告」**：状态、目标、文件/文件夹数、释放空间、用时、平均速度、粉碎数、结束进程数、重启删除数、失败明细、被跳过列表 |
 | 右键菜单 | `MultiSelectModel=Player` 多选（每个项目各起一次进程） | `MultiSelectModel=Document`：**多选只启动一个进程一次性处理全部项目**，只弹一次 UAC（文件 `*` + 文件夹 `Directory`） |
@@ -56,7 +56,7 @@
 - **四个开关**（自动保存到 `HKCU\Software\ShunMie`）：
   - **强力模式**（默认开）：夺权、杀占用进程、安排重启后删除、旧式 API 递归兜底；
   - **粉碎覆写**（默认开）：快速粉碎——强随机数据单遍覆写（64 KB→16 MB 自适应块，不等待落盘）；
-  - **超级粉碎**（默认开，即「史诗粉碎」）：`0x00 → 0xFF → 随机 → 0x00 → 随机` 五遍覆写，句柄以**写穿透**（`FILE_WRITE_THROUGH | FILE_SEQUENTIAL_ONLY`）打开，WriteFile 返回即落盘；删除前随机改名（`smx_<24hex>`）；顺带把文件上的**备用数据流（ADS，如 Zone.Identifier）随机覆写后删除**；≥8 MB 的文件自动切成 64 MB 分片、最多 8 个协程并行覆写（单片不支持写穿透时自动退回缓冲句柄 + 每遍 Flush）；关闭它会退回快速粉碎；
+  - **超级粉碎**（默认开，即「史诗粉碎」）：`0x00 → 0xFF → 随机 → 0x00 → 随机` 五遍覆写，句柄以**写穿透**（`FILE_WRITE_THROUGH | FILE_SEQUENTIAL_ONLY`）打开，WriteFile 返回即落盘；删除前随机改名（`smx_<24hex>`）；顺带把文件上的**备用数据流（ADS，如 Zone.Identifier）随机覆写后删除**；≥8 MB 的文件自动切成 64 MB 分片、最多 16 个协程并行覆写（单片不支持写穿透时自动退回缓冲句柄 + 每遍 Flush）；关闭它会退回快速粉碎；
   - **默认即最强**：注册表 `HKCU\Software\ShunMie\Rev` 版本号为 3 及以上才沿用你手动改过的开关；旧版存档或首次运行一律按史诗级默认（四开关全开）；
   - **立即隐藏**（默认开）：先把顶层目标改名，瞬间从原位置消失。
 - **防误触确认**：拖入 / 选择 / 右键后弹出「瞬灭 · 确认删除」，列出目标（最多 8 条 + 其余计数），**默认按钮是「否」**，点「是」才真正开始删除与粉碎；也没有“删除不可恢复 / 不进入回收站”之类警告文字；删除过程中关闭窗口直接中止并还原改名退出。
@@ -94,7 +94,7 @@ ShunMie.exe --nogui [选项] <路径>...         纯命令行：进度 + 汇总�
 ShunMie.exe --install [--silent] [--dir=D]  安装
 ShunMie.exe --uninstall [--silent]          卸载
 选项（默认即史诗粉碎）: --no-shred  --shred  --no-super-shred  --no-power  --no-vanish  --no-kill  --threads=N  --cancel-after=毫秒  --version  --help
-环境变量: SHUNMIE_THREADS（线程数，默认 CPU 核数×2，夹在 8~32）
+环境变量: SHUNMIE_THREADS（并行工作协程数，默认 64，夹在 8~64）
 ```
 `--nogui` 例如：
 ```
@@ -107,13 +107,13 @@ ShunMie.exe --nogui --super-shred "D:\机密资料"
 ## 4. 删除引擎（HyperCore）工作方式
 
 1. **准备**：规范化路径（去引号、还原 `\\?\`、`GetFullPathNameW`、去尾斜杠）→ 硬保护检查 → 不存在则跳过 → 立即隐藏（可选，对非重解析点的顶层目录改名 `.~sm_<8hex>`）。
-2. **启动**：`NumCPU*2` 夹 8~32 个工作线程 + 无界任务队列（互斥量 + 条件变量 + 切片），工作线程之间可“窃取”大目录拆出来的批次。
+2. **启动**：**默认 64 个并发工作协程**（`--threads=N` / `SHUNMIE_THREADS` 可在 8~64 调整）+ 无界任务队列（互斥量 + 条件变量 + 切片），工作线程之间可“窃取”大目录拆出来的批次。
 3. **单遍流式**：每个目录用 `NtQueryDirectoryFile(FileFullDirectoryInformation, 256 KB 缓冲)` 批量枚举；子项不拼全路径，而是以**父目录句柄 + 相对 UTF-16 名**调 `NtCreateFile`，随即 `NtSetInformationFile` 置删除位，关句柄即生效。目录引用计数归零时 `finalizeDir` 自底向上尝试 `FileDispositionInformationEx(DIRECTORY)` 删除目录并继续沿父链收尾。
 4. **慢路径兜底**（删除位失败时）：清属性 → 夺权（SeTakeOwnership + 置空 DACL）→ 若为占用：Restart Manager 找占用进程 → `TerminateProcess`（过滤 `criticalProcs`：System、smss、csrss、wininit、winlogon、services、lsass、svchost、explorer、dwm、字体缓存等）→ 短暂重试 → 旧式 `DeleteFileW`/`RemoveDirectoryW` → `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)`（整条父链）→ 记失败。
    **目录级兜底**（1.1.1 新增）：若某个目录 NT 打不开（任何状态码），强力模式下直接用 `FindFirstFileW` + `DeleteFileW` + `RemoveDirectoryW` 递归清空整棵子树并删掉该目录，不会出现“里面的文件删了、子文件夹留着、还得再点进去删”的半截结果。
 5. **粉碎**：打开时额外请求 `FILE_WRITE_DATA`。每个粉碎协程持有独立的按需缓冲（64 KB → 16 MB）+ xoshiro256** 随机状态（每次取用前用 crypto/rand 重播种 32 字节）。
    - 快速粉碎：强随机数据单遍顺序覆写，不等落盘；
-   - 史诗粉碎（默认）：`0x00 → 0xFF → 随机 → 0x00 → 随机` 五遍；句柄带 `FILE_WRITE_THROUGH`，每次 `WriteFile` 返回即已写透到存储，无需再发 `FlushFileBuffers`；删除前随机改名；`wipeADS` 调 `NtQueryInformationFile(FileStreamInformation)` 列出备用数据流并逐个随机覆写+删除；≥8 MB 文件 `shredBig` 切成 ≤64 MB 分片、最多 8 协程并行（每片独立写穿透 `CreateFile` + `Seek` + 写；不支持写穿透则退回缓冲 + 每遍 Flush）。
+   - 史诗粉碎（默认）：`0x00 → 0xFF → 随机 → 0x00 → 随机` 五遍；句柄带 `FILE_WRITE_THROUGH`，每次 `WriteFile` 返回即已写透到存储，无需再发 `FlushFileBuffers`；删除前随机改名；`wipeADS` 调 `NtQueryInformationFile(FileStreamInformation)` 列出备用数据流并逐个随机覆写+删除；≥8 MB 文件 `shredBig` 切成 ≤64 MB 分片、最多 16 协程并行（每片独立写穿透 `CreateFile` + `Seek` + 写；不支持写穿透则退回缓冲 + 每遍 Flush）。
 6. **取消**：置标志、关闭队列、等待工作线程退出、关闭所有在途句柄、还原改名，几毫秒~几百毫秒内完成。
 7. **统计**：`Snapshot()` 供界面 33 ms 轮询（文件/目录/字节/失败/重启删除/结束进程/粉碎/用时/活跃与待办队列/失败明细）。
 
@@ -136,7 +136,7 @@ ShunMie.exe --nogui --super-shred "D:\机密资料"
 ## 7. 仓库结构与构建
 
 - `src/`：Go 源码（`shunmie` 模块）与 `winres/` 资源、`rsrc_windows_amd64.syso`
-- `release/`：编译好的 `ShunMie.exe` 与完整包 `ShunMie-1.3.0-win64.zip`
+- `release/`：编译好的 `ShunMie.exe` 与完整包 `ShunMie-1.4.0-win64.zip`
 - `screenshots/`：界面截图
 
 ```
@@ -158,6 +158,7 @@ GOTOOLCHAIN=local GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
 已在 Linux + **Wine 6** 下实际跑通并截图验证：
 - 图形界面：空闲 / 拖动悬停 / 开关持久化 / 删除中实时刷新 / 取消删除 / 完成页 / 「复制报告」进剪贴板 / 关闭时确认框（选“是”后中止并**还原改名**）/ 安装页 / 安装完成页；
 - 安装：复制自身到 `C:\Program Files\ShunMie`、写入右键菜单（文件 + 文件夹）与卸载项、创建开始菜单两个 `.lnk`、卸载（含从安装目录运行时的延迟自删）后注册表/快捷方式/目录全部清理；
+- 引擎（1.4.0）：默认 64 路并发工作协程（8~64 可调）、大文件分片子协程上限 16 —— 本轮环境里 Wine 已被回收，未做 Wine 运行时回归，仅完成交叉编译与静态检查，需真机验证；
 - 引擎（1.3.0）：默认（史诗粉碎）跑 1 075 项树 0 残留、903 个文件完成五遍覆写；778 项含 60 MB 大文件的树 0 残留；`C:\pagefile.sys`（原受保护保留名）不再被拒绝、按“路径不存在”如实记失败；图形界面：空闲页四开关全部默认开启、带目标启动时弹出「瞬灭 · 确认删除」对话框（默认焦点在「否」）、点「是」后正常删除至完成页（v1.3.0 截图）、安装页 / 已安装页与卸载清理通过；
 - 引擎（1.2.0）：`--super-shred` 100 MB 大文件 + 嵌套子树（778 项）0 残留；1 375 项小文件树 `--super-shred` 0 残留；删除中直接关窗会立即中止、窗口退出、无 `.~sm_` 残留；
 - 引擎（1.1.1）：嵌套子目录树 `C:\st2`（778 项、含 100 MB 大文件）`--super-shred` 0 残留、粉碎计数正确；1 500 文件树 `--shred` 0 残留；`--nogui` 与图形界面均删净整棵子树（含多层嵌套子文件夹）；四开关布局截图不溢出；
@@ -173,6 +174,6 @@ GOTOOLCHAIN=local GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
 
 ## 9. 许可与致谢
 
-- 瞬灭 ShunMie 1.3.0，发布者 ShunMie。
+- 瞬灭 ShunMie 1.4.0，发布者 ShunMie。
 - 对标参考了 [e-fastdel](https://github.com/hxqdxz/e-fastdel) 的公开 README/CHANGELOG 与其二进制行为（其未开源，本项目不含其任何代码或资源；图标为本项目自制）。
-- `ShunMie.exe` SHA-256：`14786d8df31873f1bff841a7e031d3035a85ba7dfe71da9090e9266795f4c928`
+- `ShunMie.exe` SHA-256：`166420625b544cb69c6f973aacdb6112ffd3a9fb17ec92af4f9ca9d06a4aa6bd`

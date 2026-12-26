@@ -12,7 +12,7 @@ import (
 
 const (
 	appName      = "瞬灭"
-	appVersion   = "1.3.0"
+	appVersion   = "1.4.0"
 	appExeName   = "ShunMie.exe"
 	appKey       = "ShunMie"
 	appDisplay   = "瞬灭删除"
@@ -186,7 +186,7 @@ func usageText() string {
 		"  --no-power     关闭强力模式（不夺权、不结束占用进程、不安排重启删除）\n" +
 		"  --no-vanish    不预先改名隐藏目标\n" +
 		"  --no-kill      强力模式下也不结束占用进程\n" +
-		"  --threads=N    指定并行线程数（默认 CPU 核数×2，8~32）\n"
+		"  --threads=N    指定并行工作协程数（默认 64，范围 8~64）\n"
 }
 
 var procAttachConsole = kernel32.NewProc("AttachConsole")
@@ -315,7 +315,10 @@ func onOff(b bool) string {
 
 func threadsLabel(n int) string {
 	if n <= 0 {
-		return "自动"
+		return "自动（" + strconv.Itoa(defaultWorkers) + " 路）"
 	}
-	return strconv.Itoa(n)
+	if n > maxWorkers {
+		n = maxWorkers
+	}
+	return strconv.Itoa(n) + " 路"
 }

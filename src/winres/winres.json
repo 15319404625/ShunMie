@@ -9,7 +9,7 @@
       "0409": {
         "identity": {
           "name": "ShunMie",
-          "version": "1.3.0.0"
+          "version": "1.4.0.0"
         },
         "description": "瞬灭删除 - 极速强力文件删除器",
         "minimum-os": "win10",
@@ -26,18 +26,18 @@
     "#1": {
       "0000": {
         "fixed": {
-          "file_version": "1.3.0.0",
-          "product_version": "1.3.0.0"
+          "file_version": "1.4.0.0",
+          "product_version": "1.4.0.0"
         },
         "info": {
           "0409": {
             "CompanyName": "ShunMie",
             "FileDescription": "瞬灭删除 - 极速强力文件删除器",
-            "FileVersion": "1.3.0",
+            "FileVersion": "1.4.0",
             "InternalName": "ShunMie",
             "OriginalFilename": "ShunMie.exe",
             "ProductName": "瞬灭删除",
-            "ProductVersion": "1.3.0",
+            "ProductVersion": "1.4.0",
             "LegalCopyright": "Copyright (c) 2026 ShunMie"
           }
         }

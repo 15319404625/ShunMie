@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -215,7 +214,10 @@ const (
 	shredChunkBuf      = 16 << 20 // 每个粉碎协程的最大覆写块（按需从 64KB 逐步长到 16MB）
 	bigShredThreshold  = 8 << 20  // 超过此大小的大文件启用分片并行覆写（写穿透直写）
 	bigShredPiece      = 64 << 20 // 大文件分片粒度
-	maxShredSubworkers = 8        // 单个大文件最多占用的并行覆写协程
+	maxShredSubworkers = 16       // 单个大文件最多占用的并行覆写协程
+	defaultWorkers     = 64       // 默认并行工作协程数（64 路）
+	minWorkers         = 8
+	maxWorkers         = 64
 )
 
 type shredPattern int
@@ -353,15 +355,16 @@ func (e *Engine) Start(paths []string, opts DelOptions) {
 	e.cancelCh = make(chan struct{})
 	e.doneCh = make(chan struct{})
 	e.live = make(map[uintptr]struct{}, 256)
+	// 1.4.0：默认 64 路并行（64 个并发工作协程），可用 --threads=N / SHUNMIE_THREADS 在 8~64 间调整
 	n := opts.Threads
 	if n <= 0 {
-		n = runtime.NumCPU() * 2
-		if n < 8 {
-			n = 8
-		}
-		if n > 32 {
-			n = 32
-		}
+		n = defaultWorkers
+	}
+	if n < minWorkers {
+		n = minWorkers
+	}
+	if n > maxWorkers {
+		n = maxWorkers
 	}
 	e.threads = n
 	e.targets = len(paths)
